@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Uptime Sentinel</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Uptime Sentinel</h1>
+      <p class="muted">Refreshes every 15 seconds. Metrics are at <a href="/metrics">/metrics</a>.</p>
+
+      <form id="add-form" class="add-form">
+        <input id="name" placeholder="Name" required maxlength="120" aria-label="Target name" />
+        <input id="url" type="url" placeholder="https://example.com/health" required aria-label="Target URL" />
+        <input id="interval" type="number" min="10" max="86400" value="60" aria-label="Interval in seconds" />
+        <button type="submit">Add target</button>
+      </form>
+      <p id="error" class="error" role="alert"></p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Status</th>
+            <th class="num">Latency</th>
+            <th class="num">Uptime (last 100)</th>
+            <th>Last checked</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="rows">
+          <tr><td colspan="6" class="empty">Loading…</td></tr>
+        </tbody>
+      </table>
+    </main>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

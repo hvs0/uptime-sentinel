@@ -1,0 +1,1 @@
+"""Uptime Sentinel application package."""
