@@ -24,6 +24,14 @@ Prometheus ─────┘      │
 - `app/poller.py` finds the targets that are due, probes them concurrently and writes the results. Database calls run in worker threads so they do not block the event loop.
 - `app/metrics.py` owns the Prometheus series.
 
+## Live demo
+
+- Dashboard: https://uptime-sentinel-5w76.onrender.com
+- Health: https://uptime-sentinel-5w76.onrender.com/api/health
+- Metrics: https://uptime-sentinel-5w76.onrender.com/metrics
+
+Hosted on Render's free web plan. Results are kept in SQLite on the instance's disk, so they reset when the instance restarts. Free instances also spin down when idle, which pauses the poller until the next request.
+
 ## Run it
 
 ```bash
