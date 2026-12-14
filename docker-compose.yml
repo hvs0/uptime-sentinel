@@ -1,0 +1,21 @@
+services:
+  sentinel:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - sentinel-data:/data
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - sentinel
+    restart: unless-stopped
+
+volumes:
+  sentinel-data:
