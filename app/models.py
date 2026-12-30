@@ -15,6 +15,7 @@ class Target(Base):
     """A URL to monitor."""
 
     __tablename__ = "targets"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
@@ -35,3 +36,10 @@ class Check(Base):
     status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     latency_ms: Mapped[float] = mapped_column(Float)
     error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class TargetSequence(Base):
+    """Additive persistent allocator: avoid reusing legacy SQLite IDs after deletion."""
+    __tablename__ = "target_sequence"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    next_id: Mapped[int] = mapped_column(Integer)
