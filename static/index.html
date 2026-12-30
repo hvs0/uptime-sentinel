@@ -1,40 +1,12 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Uptime Sentinel</title>
-    <link rel="stylesheet" href="/static/style.css" />
-  </head>
-  <body>
-    <main>
-      <h1>Uptime Sentinel</h1>
-      <p class="muted">Refreshes every 15 seconds. Metrics are at <a href="/metrics">/metrics</a>.</p>
-
-      <form id="add-form" class="add-form">
-        <input id="name" placeholder="Name" required maxlength="120" aria-label="Target name" />
-        <input id="url" type="url" placeholder="https://example.com/health" required aria-label="Target URL" />
-        <input id="interval" type="number" min="10" max="86400" value="60" aria-label="Interval in seconds" />
-        <button type="submit">Add target</button>
-      </form>
-      <p id="error" class="error" role="alert"></p>
-
-      <table>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Status</th>
-            <th class="num">Latency</th>
-            <th class="num">Uptime (last 100)</th>
-            <th>Last checked</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody id="rows">
-          <tr><td colspan="6" class="empty">Loading…</td></tr>
-        </tbody>
-      </table>
-    </main>
-    <script src="/static/app.js"></script>
-  </body>
-</html>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Uptime Sentinel</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><header><a class="brand" href="/"><span aria-hidden="true">◎</span> Uptime Sentinel</a><nav><a href="/api/health">API health</a><a href="/metrics">Metrics</a><a href="/docs">API docs</a></nav></header>
+<main><section class="intro"><div><p class="eyebrow">SERVICE MONITORING</p><h1>Know what is available.</h1><p>Real HTTP observations, recent uptime and response latency. No simulated uptime.</p></div><button id="refresh" class="secondary">Refresh</button></section>
+<p id="notice" role="status">Connecting…</p><p id="error" class="error" role="alert"></p>
+<section class="stats" aria-label="Monitoring overview"><article><small>Targets</small><strong id="total">—</strong></article><article><small>Recent checks up</small><strong id="up">—</strong></article><article><small>Recent checks down</small><strong id="down">—</strong></article><article><small>Pending or stale</small><strong id="unknown">—</strong></article></section>
+<section class="panel"><h2>Owner access</h2><p>Token is kept in this tab's memory only. Never share credentials in target URLs.</p><form id="auth-form"><label>Owner token<input id="token" type="password" autocomplete="off" placeholder="Enter configured token"></label><button>Connect</button><button type="button" id="disconnect" class="secondary">Clear token</button></form></section>
+<section class="panel" id="manage"><h2>Add a target</h2><form id="add-form" class="add-form"><label>Name<input id="name" required maxlength="120" placeholder="Service name"></label><label>Public URL<input id="url" type="url" required maxlength="2048" placeholder="https://example.com/health"></label><label>Interval (seconds)<input id="interval" type="number" min="10" max="86400" value="60" required></label><button type="submit">Add target</button></form><p class="muted">HTTP(S), standard port only. Redirects are recorded as down; private networks are blocked.</p></section>
+<section class="panel"><div class="section-title"><div><h2>Monitored services</h2><p>Uptime is the share of the latest 100 recorded checks. Stale readings are not current health.</p></div><span id="synced" class="muted"></span></div><div id="rows" class="cards"><p class="muted">Loading…</p></div></section>
+<dialog id="history"><div class="section-title"><h2 id="history-title">Check history</h2><button id="history-close" class="secondary">Close</button></div><p id="history-note" role="status"></p><div id="history-rows"></div></dialog></main>
+<footer>Single-instance local monitor • Public demo may sleep • Historical data is not an SLA</footer><script src="/static/app.js" defer></script></body></html>
