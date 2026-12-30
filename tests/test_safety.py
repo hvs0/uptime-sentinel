@@ -54,3 +54,30 @@ async def test_dns_timeout_is_recorded(monkeypatch):
 def test_transition_and_multicast_addresses_are_not_public(value):
     import ipaddress
     assert not safety.public_ip(ipaddress.ip_address(value))
+
+
+@pytest.mark.parametrize("url",["http://[broken","https://example.com:invalid/","http://[::1","https://example.com＠bad.example/"])
+@pytest.mark.asyncio
+async def test_malformed_legacy_urls_are_blocked_without_dns(url, monkeypatch):
+    async def forbidden(*_):
+        pytest.fail("Malformed legacy URL must not resolve DNS.")
+    monkeypatch.setattr(safety,"resolve_public",forbidden)
+    assert safety.public_display_url(url)=="[unsafe legacy URL blocked]"
+    result=await check_public_url(url,1)
+    assert not result.up and result.error=="UnsafeTargetBlocked"
+
+
+@pytest.mark.parametrize("value",["0","-1","nan","inf","-inf","301","oops"])
+def test_invalid_poll_env_fails_closed(value,monkeypatch):
+    from app import config
+    monkeypatch.setenv("SENTINEL_POLL_SECONDS",value)
+    with pytest.raises(ValueError):
+        config._bounded_seconds("SENTINEL_POLL_SECONDS","15",1,300)
+
+
+@pytest.mark.parametrize("value",["0","-0.1","nan","inf","61","oops"])
+def test_invalid_timeout_env_fails_closed(value,monkeypatch):
+    from app import config
+    monkeypatch.setenv("SENTINEL_CHECK_TIMEOUT_SECONDS",value)
+    with pytest.raises(ValueError):
+        config._bounded_seconds("SENTINEL_CHECK_TIMEOUT_SECONDS","5",0.1,60)

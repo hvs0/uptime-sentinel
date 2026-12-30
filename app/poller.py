@@ -6,12 +6,12 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from . import config, metrics
 from .checker import CheckResult, check_url, check_public_url
-from .models import Check, Target
+from .models import Check, Target, TargetSequence
 
 log = logging.getLogger("sentinel.poller")
 mutation_lock = threading.RLock()
@@ -23,10 +23,43 @@ def _as_utc(value: datetime) -> datetime:
 
 def _load_due(session_factory: sessionmaker[Session], now: datetime) -> list[tuple[int, str, datetime]]:
     with session_factory() as db:
-        targets = db.scalars(select(Target).order_by(Target.id)).all()
-        last_checked = dict(db.execute(select(Check.target_id, func.max(Check.checked_at)).group_by(Check.target_id)).all())
-        return [(t.id, t.url, t.created_at) for t in targets
-                if t.id not in last_checked or _as_utc(last_checked[t.id]) + timedelta(seconds=t.interval_seconds) <= now]
+        targets = db.scalars(select(Target).order_by(Target.id).limit(config.MAX_TARGETS)).all()
+        due = []
+        for target in targets:
+            # Indexed latest record, not a grouping scan over historical rows.
+            last = db.scalar(select(Check.checked_at).where(Check.target_id == target.id).order_by(Check.id.desc()).limit(1))
+            if last is None or _as_utc(last) + timedelta(seconds=target.interval_seconds) <= now:
+                due.append((target.id, target.url, target.created_at))
+        return due
+
+
+def _prune_target(db: Session, target_id: int) -> None:
+    # Latest insertion order is also the API summary/history order. Bound query results and delete
+    # only rows older than the 1,000th retained check for this exact target in the same transaction.
+    cutoff = db.scalar(select(Check.id).where(Check.target_id == target_id)
+                       .order_by(Check.id.desc()).offset(config.HISTORY_LIMIT - 1).limit(1))
+    if cutoff is not None:
+        db.execute(delete(Check).where(Check.target_id == target_id, Check.id < cutoff))
+
+
+def initialize_retention(session_factory) -> None:
+    """One-time-compatible, idempotent pruning on startup; take a DB backup before upgrading."""
+    with mutation_lock, session_factory() as db:
+        ids = db.scalars(select(Target.id).order_by(Target.id).limit(config.MAX_TARGETS + 1)).all()
+        if len(ids) > config.MAX_TARGETS:
+            raise RuntimeError("Legacy database exceeds the target limit. Back it up and reduce targets before starting.")
+        # Preserve the highest ever-observed legacy ID BEFORE deleting unattached orphan records.
+        highest = max(db.scalar(select(func.max(Target.id))) or 0, db.scalar(select(func.max(Check.target_id))) or 0)
+        sequence = db.get(TargetSequence, 1)
+        if sequence:
+            sequence.next_id = max(sequence.next_id, highest + 1)
+        else:
+            db.add(TargetSequence(id=1, next_id=highest + 1))
+        # Legacy orphan records already had no target. No target is deleted by the migration.
+        db.execute(delete(Check).where(Check.target_id.not_in(select(Target.id))))
+        for target_id in ids:
+            _prune_target(db, target_id)
+        db.commit()
 
 
 def _save(session_factory, target_id, url, created_at, result, now) -> bool:
@@ -37,6 +70,8 @@ def _save(session_factory, target_id, url, created_at, result, now) -> bool:
             return False
         db.add(Check(target_id=target_id, checked_at=now, up=result.up,
                      status_code=result.status_code, latency_ms=result.latency_ms, error=result.error))
+        db.flush()
+        _prune_target(db, target_id)
         db.commit()
         metrics.record(str(target_id), result.up, result.latency_ms, _as_utc(now).timestamp())
         return True

@@ -214,3 +214,67 @@ def test_legacy_orphan_ids_are_never_attached_to_new_targets():
         client.delete(f"/api/targets/{first['id']}")
         second=client.post("/api/targets",json={"name":"New","url":"https://example.net/"}).json()
         assert second["id"]>first["id"]
+
+
+@pytest.mark.asyncio
+async def test_retention_migrates_and_atomically_prunes_oldest_only(monkeypatch):
+    from app import config
+    from app.models import Check, Target
+    from sqlalchemy import func,select
+    monkeypatch.setattr(config,"HISTORY_LIMIT",100)
+    start=datetime(2020,1,1,tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        first=Target(name="First",url="https://example.com/",interval_seconds=10)
+        second=Target(name="Second",url="https://example.net/",interval_seconds=10)
+        db.add_all([first,second]);db.flush()
+        first_id,second_id=first.id,second.id
+        db.add_all(Check(target_id=first_id,checked_at=start+timedelta(seconds=n),up=n%2==0,
+                         status_code=200 if n%2==0 else 503,latency_ms=n,error=None)
+                   for n in range(105))
+        db.add(Check(target_id=second_id,checked_at=start,up=True,status_code=200,latency_ms=1))
+        db.commit()
+    headers={"Authorization":"Bearer synthetic-test-owner-token-only"}
+    with TestClient(app,headers=headers) as client:
+        rows=client.get(f"/api/targets/{first_id}/checks?limit=500").json()
+        assert len(rows)==100 and rows[0]["latency_ms"]==104 and rows[-1]["latency_ms"]==5
+        assert len(client.get(f"/api/targets/{second_id}/checks").json())==1
+        # A later successful probe appends one and evicts only the oldest active check.
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _:httpx.Response(200))) as http:
+            assert await run_once(SessionLocal,http,2,now=lambda:start+timedelta(hours=1))==2
+        rows=client.get(f"/api/targets/{first_id}/checks?limit=500").json()
+        assert len(rows)==100 and rows[-1]["latency_ms"]==6
+        assert len(client.get(f"/api/targets/{second_id}/checks").json())==2
+        summary={r["id"]:r for r in client.get("/api/summary").json()}
+        assert summary[first_id]["sample_count"]==100
+    # Repeat startup is idempotent, and storage remains bounded.
+    with TestClient(app,headers=headers) as client:
+        assert len(client.get(f"/api/targets/{first_id}/checks?limit=500").json())==100
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Check))==102
+
+
+@pytest.mark.asyncio
+async def test_malformed_legacy_url_never_breaks_summary_or_poller():
+    from app.models import Target
+    with SessionLocal() as db:
+        target=Target(name="Bad legacy",url="http://[broken",interval_seconds=10)
+        db.add(target);db.commit();target_id=target.id
+    with TestClient(app,headers={"Authorization":"Bearer synthetic-test-owner-token-only"}) as client:
+        assert client.get("/api/summary").json()[0]["url"]=="[unsafe legacy URL blocked]"
+        assert await run_once(SessionLocal,None,1)==1
+        summary=client.get("/api/summary").json()[0]
+        assert summary["up"] is False and summary["error"]=="UnsafeTargetBlocked"
+        assert client.get(f"/api/targets/{target_id}/checks").json()[0]["status_code"] is None
+
+
+def test_over_limit_legacy_targets_require_operator_cleanup(monkeypatch):
+    from app import config
+    from app.models import Target
+    monkeypatch.setattr(config,"MAX_TARGETS",2)
+    with SessionLocal() as db:
+        db.add_all(Target(name=str(i),url=f"https://{i}.example.com/",interval_seconds=60) for i in range(3));db.commit()
+    with pytest.raises(RuntimeError,match="Legacy database exceeds"):
+        with TestClient(app):pass
+    with SessionLocal() as db:
+        from sqlalchemy import func,select
+        assert db.scalar(select(func.count()).select_from(Target))==3

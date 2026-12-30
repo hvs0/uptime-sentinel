@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from . import config
 from .db import Base, SessionLocal, engine
 from .models import Check, Target, TargetSequence
-from .poller import poll_forever, mutation_lock
+from .poller import poll_forever, mutation_lock, initialize_retention
 from .safety import UnsafeTarget, require_owner, require_viewer, require_metrics, public_display_url, validate_url
 from . import metrics
 from .static_path import STATIC_DIR
@@ -68,6 +68,9 @@ class SummaryOut(BaseModel):
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # create_all is fine for this project. Production schema changes should use migrations.
     Base.metadata.create_all(bind=engine)
+    # Existing SQLite databases need the additive index explicitly (create_all only indexes new tables).
+    next(i for i in Check.__table__.indexes if i.name == "ix_checks_target_id_id").create(engine, checkfirst=True)
+    initialize_retention(SessionLocal)
     poller_task = None
     if not config.POLLER_DISABLED:
         poller_task = asyncio.create_task(

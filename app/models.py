@@ -1,7 +1,7 @@
 """ORM models: monitored targets and the results of each check."""
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -28,6 +28,7 @@ class Check(Base):
     """One probe of a target."""
 
     __tablename__ = "checks"
+    __table_args__ = (Index("ix_checks_target_id_id", "target_id", "id"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     target_id: Mapped[int] = mapped_column(ForeignKey("targets.id", ondelete="CASCADE"), index=True)

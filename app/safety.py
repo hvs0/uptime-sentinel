@@ -14,8 +14,8 @@ class UnsafeTarget(ValueError):
     pass
 
 def validate_url(url: str) -> httpx.URL:
-    parsed = urlsplit(url)
     try:
+        parsed = urlsplit(url)
         address = httpx.URL(url)
         if (parsed.scheme not in {"http", "https"} or not address.host
                 or parsed.username is not None or parsed.password is not None

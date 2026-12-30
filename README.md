@@ -50,7 +50,7 @@ Dashboard / bearer-auth API ── FastAPI ── SQLite targets + checks
 
 - Only standard-port public HTTP(S), no credentials, query or fragment in target URLs. DNS checked at every production probe. Every resolved address must be globally routable and non-special-use; redirects not followed; DNS pinned to validated numeric IP with TLS hostname verification; no environment proxy/cookies or response body download. Only direct 2xx is up; 3xx/4xx/5xx and network/safety failures are down with a bounded reason. Use network-level egress controls for defense in depth, especially in a hosted multi-tenant environment.
 - Maximum 50 targets and 8 concurrent probes; request deadline covers DNS and header arrival. The loop scans due targets at each wake, records each completion independently, and sleeps after the batch, so scheduling may be later under load. The dashboard distinguishes last observation from stale/unknown state.
-- SQLite foreign keys enabled, deletion cascades recorded checks. A new additive ID-sequence table prevents reusing target IDs, including legacy orphan-check IDs. Old orphan rows are not reassigned or deleted automatically. Existing historical corruption cannot be reconstructed; back up the database before upgrading. No automatic retention deletes; monitor disk use and archive deliberately.
+- SQLite foreign keys enabled, deletion cascades recorded checks. A new additive ID-sequence table prevents reusing target IDs, including legacy orphan-check IDs. **Backup before upgrading.** Startup migration adds an indexed retention rule: retain only the latest 1,000 checks per target, remove unattached legacy orphan checks (after preserving the high-water target ID), and prune old rows atomically with each new check. No target is deleted, and the latest 100-check summary remains unchanged. At most 50,000 active history rows (50 targets × 1,000). Existing databases above 50 targets fail closed with a clear startup error; back up and reduce targets deliberately before release. The migration is idempotent but old history beyond retention is intentionally removed after upgrade; export it first if needed. Existing historical corruption cannot be reconstructed. This change does not run against any live database.
 - The dashboard shows the last 100 observed checks as a percentage and last latency, sample count, timestamp and recent history. Pending and stale observations never appear as current healthy. Uptime is a check ratio, not time-weighted uptime.
 - Metrics use numeric target IDs, avoiding colliding display-name series. Target gauge and last-check timestamp restore from persisted results; latency histogram and check counter are process-local since restart. Deleting a target removes its current series. Alert on fresh failure **and** stale/no-data separately using `sentinel_target_last_check_timestamp_seconds`; a last-up gauge by itself is not a freshness indicator.
 
@@ -75,8 +75,8 @@ Supply `Authorization: Bearer <owner token>` on protected API requests. Duplicat
 | SENTINEL_ADMIN_TOKEN | unset | owner bearer token, minimum 24 characters, strong random 32-byte token recommended |
 | SENTINEL_PUBLIC_READ | 0 | explicit public target dashboard/history opt-in |
 | SENTINEL_PUBLIC_METRICS | 0 | explicit public numeric metrics opt-in (local Compose 1) |
-| SENTINEL_POLL_SECONDS | 15 | wake interval |
-| SENTINEL_CHECK_TIMEOUT_SECONDS | 5 | per-probe DNS + HTTP deadline |
+| SENTINEL_POLL_SECONDS | 15 | finite wake interval, 1–300 seconds |
+| SENTINEL_CHECK_TIMEOUT_SECONDS | 5 | finite per-probe DNS + HTTP deadline, 0.1–60 seconds |
 | SENTINEL_DISABLE_POLLER | 0 | 1 pauses probes without erasing data |
 
 ## Tests
@@ -89,6 +89,6 @@ python -m playwright install chromium
 python tests/browser_smoke.py
 ```
 
-The browser smoke exercises 320/390/768/1440 widths, owner login, target creation, scheduled fixture results, history, token clear, real process restart, metric restoration and deletion. No network target probes in tests. The CI runs the browser smoke, builds the Docker image, validates Compose and checks an actual Prometheus scrape from the container. The installed browser can be selected using `REPOFLOW_CHROMIUM` and the server's Python using `SENTINEL_TEST_PYTHON` for local test environments.
+The browser smoke exercises 320/390/768/1440 widths, owner login, target creation, scheduled fixture results, history, token clear, live synthetic token revocation and late response isolation, real process restart, metric restoration and deletion. No network target probes in tests. The CI runs the browser smoke, builds the Docker image, validates Compose and checks an actual Prometheus scrape from the container. The installed browser can be selected using `REPOFLOW_CHROMIUM` and the server's Python using `SENTINEL_TEST_PYTHON` for local test environments.
 
 **Hosting:** no live migration, deployment, token, external alert channel or paid provider is activated by this repository change. Render Free is a demonstration, not a 24/7 uptime monitor.
